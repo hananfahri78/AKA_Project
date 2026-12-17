@@ -34,7 +34,7 @@ st.caption(
 st.write(
     "Kelompok aaaaaaKA |",
     " Hanan Fahri Abiyyu (109082500131) |",
-    " Raga Prasetyo (109082500) "
+    " Raga Prasetyo (109082500028) "
 )
 
 st.divider()
