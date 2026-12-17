@@ -13,7 +13,7 @@ import math
 import sys
 import time
 
-from algoritmaga import baca_data, pangkat_cepat_iteratif, pangkat_naif
+from algoritma import baca_data, pangkat_cepat_iteratif, pangkat_naif
 
 sys.setrecursionlimit(20000)  # jaga-jaga kalau ada versi rekursif naif O(n)
 
