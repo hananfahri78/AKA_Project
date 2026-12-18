@@ -1,15 +1,7 @@
-"""
-benchmark.py - Pengujian & pencatatan running time (Anggota 1)
-
-Menghasilkan:
-  hasil_running_time.csv   -> waktu rata-rata & jumlah perkalian per ukuran input
-  hasil_skenario.csv       -> skenario terbaik (n = 2^k) vs terburuk (n = 2^k - 1)
-
-Algoritma Anggota 2 (rekursif) otomatis ikut diuji kalau rekursif.py ada dan
-punya fungsi  pangkat_cepat_rekursif(x, n) -> (hasil, jumlah_perkalian).
-"""
 import csv
+import gc
 import math
+import statistics
 import sys
 import time
 
@@ -18,7 +10,7 @@ from algoritma import baca_data, pangkat_cepat_iteratif, pangkat_naif
 sys.setrecursionlimit(20000)  # jaga-jaga kalau ada versi rekursif naif O(n)
 
 UKURAN_INPUT = [1, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000]
-PERCOBAAN = 50      # rata-rata dari 50 percobaan (seperti poster contoh)
+PERCOBAAN = 50                # median dari 50 percobaan
 PANGGIL_PER_PERCOBAAN = 100   # fungsi cepat hanya mikrodetik -> dipanggil berulang
 
 
@@ -35,15 +27,29 @@ def kumpulkan_algoritma():
     return algo
 
 
-def ukur(fungsi, x, n):
-    """Rata-rata waktu 1 panggilan (mikrodetik) dari PERCOBAAN percobaan."""
-    total_ns = 0
-    for _ in range(PERCOBAAN):
-        mulai = time.perf_counter_ns()
-        for _ in range(PANGGIL_PER_PERCOBAAN):
-            fungsi(x, n)
-        total_ns += time.perf_counter_ns() - mulai
-    return total_ns / (PERCOBAAN * PANGGIL_PER_PERCOBAAN) / 1000.0
+def satu_percobaan(fungsi, x, n):
+    """Waktu rata-rata 1 panggilan (mikrodetik) dalam satu percobaan."""
+    mulai = time.perf_counter_ns()
+    for _ in range(PANGGIL_PER_PERCOBAAN):
+        fungsi(x, n)
+    selesai = time.perf_counter_ns()
+    return (selesai - mulai) / PANGGIL_PER_PERCOBAAN / 1000.0
+
+
+def ukur_banyak(tugas, x):
+    """tugas: dict {kunci: (fungsi, n)} -> dict {kunci: median waktu us}.
+    Semua tugas diukur bergiliran di setiap putaran (round-robin)."""
+    catatan = {k: [] for k in tugas}
+    gc.disable()
+    try:
+        for fungsi, n in tugas.values():          # pemanasan
+            satu_percobaan(fungsi, x, n)
+        for _ in range(PERCOBAAN):
+            for k, (fungsi, n) in tugas.items():
+                catatan[k].append(satu_percobaan(fungsi, x, n))
+    finally:
+        gc.enable()
+    return {k: statistics.median(v) for k, v in catatan.items()}
 
 
 def validasi(algo, x):
@@ -57,13 +63,15 @@ def validasi(algo, x):
 
 
 def uji_ukuran_input(algo, x):
+    tugas = {(n, nama): (f, n) for n in UKURAN_INPUT for nama, f in algo.items()}
+    waktu = ukur_banyak(tugas, x)
+
     print(f"\n{'n':>7} | " + " | ".join(f"{nm + ' us':>20} {'ops':>6}" for nm in algo))
     baris = []
     for n in UKURAN_INPUT:
-        rekam = [n]
-        kolom = []
+        rekam, kolom = [n], []
         for nama, f in algo.items():
-            us = ukur(f, x, n)
+            us = waktu[(n, nama)]
             _, ops = f(x, n)
             rekam += [us, ops]
             kolom.append(f"{us:>20.3f} {ops:>6}")
@@ -76,17 +84,23 @@ def uji_ukuran_input(algo, x):
         w.writerows(baris)
 
 
-def uji_skenario(algo, x):
+def uji_skenario(x):
     """Terbaik: n = 2^k (hanya 1 bit bernilai 1). Terburuk: n = 2^k - 1 (semua bit 1)."""
-    print("\n=== Skenario terbaik vs terburuk (fast exponentiation) ===")
+    ks = range(1, 14)
+    tugas = {}
+    for k in ks:
+        tugas[(k, "baik")] = (pangkat_cepat_iteratif, 2 ** k)
+        tugas[(k, "buruk")] = (pangkat_cepat_iteratif, 2 ** k - 1)
+    waktu = ukur_banyak(tugas, x)
+
+    print("\n=== Skenario terbaik vs terburuk (fast exponentiation iteratif) ===")
     print(f"{'k':>3} {'n=2^k':>7} {'ops':>5} {'us':>9} | {'n=2^k-1':>8} {'ops':>5} {'us':>9}")
     baris = []
-    for k in range(1, 14):
+    for k in ks:
         n_baik, n_buruk = 2 ** k, 2 ** k - 1
         _, o_b = pangkat_cepat_iteratif(x, n_baik)
         _, o_w = pangkat_cepat_iteratif(x, n_buruk)
-        t_b = ukur(pangkat_cepat_iteratif, x, n_baik)
-        t_w = ukur(pangkat_cepat_iteratif, x, n_buruk)
+        t_b, t_w = waktu[(k, "baik")], waktu[(k, "buruk")]
         print(f"{k:>3} {n_baik:>7} {o_b:>5} {t_b:>9.3f} | {n_buruk:>8} {o_w:>5} {t_w:>9.3f}")
         baris.append([k, n_baik, o_b, t_b, n_buruk, o_w, t_w])
 
@@ -106,5 +120,5 @@ if __name__ == "__main__":
     algo = kumpulkan_algoritma()
     validasi(algo, basis)
     uji_ukuran_input(algo, basis)
-    uji_skenario(algo, basis)
+    uji_skenario(basis)
     print("\nSelesai -> hasil_running_time.csv, hasil_skenario.csv")
